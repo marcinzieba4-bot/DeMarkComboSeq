@@ -197,7 +197,10 @@ Every trade of the all-sector book with the matching put spreads: `results/s14_t
 (231 trades, 2008 – Nov 2026) and `results/s14_trades_2008_2009.csv` (33 trades).
 
 
-## Sector Exhaustion Breadth (the published strategy)
+## Sector Exhaustion Breadth (published 8 Dec 2026, then withdrawn the same day)
+
+Withdrawn from the site with `src/undeploy_site.py` because the result is not good enough: it trails buy-and-hold
+unlevered and nearly wipes out at 9x. The code and the rendered pages stay in this repository for reference.
 
 Study 6, configuration A, packaged as a strategy and published on the ZembiHF site in the TradFI slot that
 InsideSPX Momentum had.
