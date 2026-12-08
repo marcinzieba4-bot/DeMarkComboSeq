@@ -205,8 +205,11 @@ InsideSPX Momentum had.
 - Rule: per sector, when two of the 30 biggest point-in-time S&P 500 members print a joint Sequential + Combo
   buy 13 within 10 trading days, buy the sector ETF at the next open with 1/11 of the book for 21 trading days
   (a new activation restarts the clock); T-bills otherwise; no stop; 10 bps per side.
-- To 7 Dec 2026: 4.35% a year, -19.6% max drawdown, Sharpe 0.58, 233 trades, 66% winners, 12.5% average exposure.
-  SPY buy and hold made more; the strategy's case is the small drawdown and low time in the market.
+- Unlevered, to 7 Dec 2026: 4.35% a year, -19.6% max drawdown, Sharpe 0.58, 233 trades, 66% winners, 12.5% average exposure.
+- Published at 9x leverage (`LEV = 9` in `src/strategy.py`: each active sector gets 9/11 of the book, rebalanced daily,
+  borrowing at T-bill + 1%): 3.6% a year, -94.5% max drawdown, worst day -55.7%, 6 losing years of 19, end value 1.97.
+  Leverage table 1x-11x is in the report; about 5x was the most the history rewarded (9.6% a year, -74% drawdown).
+  Close-to-close returns only, so intraday margin liquidation is not modelled.
 - The equity curve matches study 6 "A equal 1/11" to 5e-7 on the common dates.
 
 Files: `src/strategy.py` (backtest, trade log, open positions, watch list -> `results/site/data.json`,

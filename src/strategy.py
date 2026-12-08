@@ -6,8 +6,10 @@ Rule (fixed since study 6, nothing re-tuned here):
   * a stock "fires" when TD Sequential buy 13 and TD Combo buy 13 both print within 10 bars
   * a sector activates on a day one of its top-30 stocks fires and a different one fired on the
     same day or in the previous 10 trading days
-  * buy that sector's ETF at the next open with 1/11 of capital, hold 21 trading days,
+  * buy that sector's ETF at the next open, hold 21 trading days,
     a new activation restarts the clock; no stop; idle money in 13-week T-bills; 10 bps per side
+  * leverage LEV = 9: each active sector gets 9/11 of the book (1/11 unlevered), rebalanced daily;
+    whatever exposure exceeds 100% of the book is borrowed at the T-bill rate + FIN (1% a year)
 
 Run:  python3 src/strategy.py      -> results/site/data.json (+ csv logs), read by site_report.py
 Only completed sessions are used: today's bar is dropped while the US market is still open.
@@ -24,6 +26,8 @@ from study12 import recovery_stats
 ROOT = bt.ROOT
 START, OOS, HOLD, WINDOW, NEED, TOP = "2008-01-01", "2023-10-11", 21, 10, 2, 30
 NAME = "Sector Exhaustion Breadth"
+LEV, FIN = 9, 0.01
+LEV_TABLE = (1, 2, 3, 5, 7, 9, 11)
 SHORT = {"Information Technology": "Technology", "Consumer Discretionary": "Cons. Discretionary",
          "Consumer Staples": "Cons. Staples", "Communication Services": "Communication"}
 
@@ -138,7 +142,7 @@ def main():
             a, b = loc[t.entry], loc[t.exit]
             names = sorted(S.columns[S.iloc[max(a - 1 - WINDOW, 0):b].any()])
             trades.append(dict(etf=tk, sector=s, entry=str(t.entry.date()), exit=str(t.exit.date()), days=b - a + 1,
-                               activations=int(act[a - 1:b].sum()), ret=t.ret * 100, contrib=t.ret * 100 / len(ETF),
+                               activations=int(act[a - 1:b].sum()), ret=t.ret * 100, contrib=t.ret * 100 * LEV / len(ETF),
                                entry_px=float(x.raw_o.iloc[a]), exit_px=float(x.raw.iloc[b]),
                                vix=float(vix.iloc[a - 1]), stocks=" ".join(names), status="closed"))
         bh = bt.stats(x.c / x.c.iloc[0]); st = bt.stats(eq)
@@ -157,7 +161,19 @@ def main():
                                 exit_est=str(nxt[left - 1].date()) if left > 0 else str(cal[last].date()),
                                 activations=int(act[a - 1:last + 1].sum()), last_activation=str(cal[j].date()), stocks=" ".join(names)))
     R, I = pd.DataFrame(R), pd.DataFrame(I)
-    eq = (1 + R.mean(axis=1)).cumprod()
+    base, expo1 = R.mean(axis=1), I.mean(axis=1)
+
+    def lever(L):
+        r = cash + L * (base - cash) - FIN / 252 * np.maximum(L * expo1 - 1, 0)
+        return (1 + r).cumprod()
+    eq1, eq = lever(1), lever(LEV)
+    expo = expo1 * LEV
+    lev_table = []
+    for L in LEV_TABLE:
+        e = lever(L); st_, yy = bt.stats(e), bt.yearly(e)
+        lev_table.append(dict(lev=L, cagr=st_["cagr"], vol=st_["vol"], sharpe=st_["sharpe"], maxdd=st_["maxdd"], worst_day=float(e.pct_change().min() * 100),
+                              worst_year=float(yy.min() * 100), best_year=float(yy.max() * 100), losing=int((yy < 0).sum()), end=st_["total"],
+                              avg_expo=float(expo1.mean() * L * 100), peak_expo=float(expo1.max() * L * 100)))
     spy_eq = spy.c.reindex(cal) / spy.c.reindex(cal).iloc[0]
     mm = pd.Series(np.cumprod(1 + cash), cal)
     ew = (1 + pd.DataFrame({s: etf_frame(tk).c.reindex(cal).pct_change() for s, tk in ETF.items()}).mean(axis=1).fillna(0)).cumprod()
@@ -172,7 +188,7 @@ def main():
         return {k: (None if v is None or (isinstance(v, float) and not np.isfinite(v)) else float(v)) for k, v in d.items()}, D
 
     stats, dd_tab = {}, None
-    for k, e, ex in (("Strategy", eq, I.mean(axis=1)), ("SPY buy & hold", spy_eq, None), ("11 sector ETFs, equal weight", ew, None), ("T-bills only", mm, None)):
+    for k, e, ex in (("Strategy", eq, expo), ("Unlevered", eq1, expo1), ("SPY buy & hold", spy_eq, None), ("11 sector ETFs, equal weight", ew, None), ("T-bills only", mm, None)):
         stats[k], D = full(e, ex)
         if k == "Strategy":
             dd_tab = D.sort_values("depth").head(6)
@@ -183,14 +199,15 @@ def main():
     q0 = pd.Timestamp(cal[-1].year, 3 * ((cal[-1].month - 1) // 3) + 1, 1) - pd.Timedelta(days=1)
     m0 = pd.Timestamp(cal[-1].year, cal[-1].month, 1) - pd.Timedelta(days=1)
     perf = {k: dict(ytd=since(e, y0), qtd=since(e, q0), mtd=since(e, m0), d1=float(pct(e.iloc[-1], e.iloc[-2])))
-            for k, e in (("strategy", eq), ("spy", spy_eq), ("tbills", mm))}
-    ytd_sector = {s: float(((1 + R[s][R.index > y0]).prod() - 1) * 100 / len(ETF)) for s in ETF}
+            for k, e in (("strategy", eq), ("unlevered", eq1), ("spy", spy_eq), ("tbills", mm))}
+    cash_s = pd.Series(cash, cal)
+    ytd_sector = {s: float((R[s] - cash_s)[R.index > y0].sum() * 100 * LEV / len(ETF)) for s in ETF}   # arithmetic points above cash
 
-    yr = pd.DataFrame({"strategy": bt.yearly(eq) * 100, "spy": bt.yearly(spy_eq) * 100, "tbills": bt.yearly(mm) * 100})
+    yr = pd.DataFrame({"strategy": bt.yearly(eq) * 100, "unlevered": bt.yearly(eq1) * 100, "spy": bt.yearly(spy_eq) * 100, "tbills": bt.yearly(mm) * 100})
     yr.index = yr.index.year
     tr_year = pd.Series([int(t["entry"][:4]) for t in trades]).value_counts()
     yr["trades"] = [int(tr_year.get(y, 0)) for y in yr.index]
-    yr["exposure"] = I.mean(axis=1).groupby(cal.year).mean().values * 100
+    yr["exposure"] = expo.groupby(cal.year).mean().values * 100
     me = eq.resample("ME").last()
     mr = pd.concat([pd.Series([1.0], index=[cal[0] - pd.Timedelta(days=1)]), me]).pct_change().dropna() * 100
     monthly = {int(y): [None if (y, m) not in zip(mr.index.year, mr.index.month) else float(mr[(mr.index.year == y) & (mr.index.month == m)].iloc[0])
@@ -253,12 +270,12 @@ def main():
     step = np.r_[np.arange(0, n - 1, 5), n - 1]                # weekly points for the chart
     dd = (eq / eq.cummax() - 1) * 100
     out = dict(
-        name=NAME, asof=str(cal[-1].date()), generated=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), start=START, oos=OOS,
+        name=NAME, lev=LEV, fin=FIN, lev_table=lev_table, worst_days=[dict(date=str(d.date()), ret=float(v * 100), active=int(I.loc[d].sum())) for d, v in eq.pct_change().nsmallest(5).items()], asof=str(cal[-1].date()), generated=datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"), start=START, oos=OOS,
         stats=stats, perf=perf, ytd_sector=ytd_sector, yearly=yr.reset_index(names="year").to_dict("records"), monthly=monthly,
         sectors=sectors, trades=trades, open=openpos, sector_now=sector_now, watch=watch[:40], signals_recent=sig_recent,
         drawdowns=[{k: (None if isinstance(v, float) and v != v else str(v) if k in ("peak", "trough", "recovered") else float(v)) for k, v in r.items()} for r in dd_tab.to_dict("records")],
         market=dict(spy=float(spy.raw.iloc[-1]), spy_vs200=spy200, vix=float(vix.iloc[-1]), tbill=float(irx[irx.index <= CUT].iloc[-1])),
-        exposure_now=float(I.iloc[-1].mean() * 100), n_active_hist={int(k): int(v) for k, v in I.sum(axis=1).value_counts().sort_index().items()},
+        exposure_now=float(expo.iloc[-1] * 100), n_active_hist={int(k): int(v) for k, v in I.sum(axis=1).value_counts().sort_index().items()},
         trade_summary=dict(n=len(T), hit=float((T.ret > 0).mean() * 100), avg=float(T.ret.mean()), med=float(T.ret.median()),
                            avg_win=float(T.ret[T.ret > 0].mean()), avg_loss=float(T.ret[T.ret <= 0].mean()),
                            best=float(T.ret.max()), worst=float(T.ret.min()), avg_days=float(T.days.mean()),
@@ -268,13 +285,13 @@ def main():
                       signals=int(sum(int(P[s]["S"][P[s]["S"].index >= START].values.sum()) for s in ETF)),
                       activations=int(sum(int(P[s]["act"][P[s]["act"].index >= START].sum()) for s in ETF))),
         chart=dict(dates=[str(d.date()) for d in cal[step]], strategy=[round(float(v), 4) for v in eq.values[step]],
-                   spy=[round(float(v), 4) for v in spy_eq.values[step]], tbills=[round(float(v), 4) for v in mm.values[step]],
+                   spy=[round(float(v), 4) for v in spy_eq.values[step]], unlev=[round(float(v), 4) for v in eq1.values[step]], tbills=[round(float(v), 4) for v in mm.values[step]],
                    dd=[round(float(dd.values[max(i - 4, 0):i + 1].min()), 2) for i in step],
                    active=[int(I.values[max(i - 4, 0):i + 1].sum(axis=1).max()) for i in step]))
     site = ROOT / "results/site"; site.mkdir(parents=True, exist_ok=True)
     (site / "data.json").write_text(json.dumps(out, indent=1, default=float))
     T.to_csv(ROOT / "results/seb_trades.csv", index=False)
-    pd.DataFrame({"strategy": eq, "spy": spy_eq, "tbills": mm}).to_csv(ROOT / "results/seb_equity.csv")
+    pd.DataFrame({"strategy": eq, "unlevered": eq1, "spy": spy_eq, "tbills": mm}).to_csv(ROOT / "results/seb_equity.csv")
     s = stats["Strategy"]
     print(f"as of {out['asof']}: CAGR {s['CAGR %']:.2f}%  maxDD {s['Max DD %']:.2f}%  Sharpe {s['Sharpe']:.2f}  trades {len(T)}  "
           f"YTD {perf['strategy']['ytd']:.2f}%  QTD {perf['strategy']['qtd']:.2f}%  MTD {perf['strategy']['mtd']:.2f}%")

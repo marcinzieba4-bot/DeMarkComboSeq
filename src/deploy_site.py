@@ -25,7 +25,7 @@ ROOT_DIR = pathlib.Path(__file__).resolve().parents[1]
 SITE = ROOT_DIR / "results/site"
 BUCKET, ROOT, DIST = "s3bucketmz", "veerock-site/static/", "E15IJW4438D21G"
 ID, NAME, BASE = "sector-exhaustion-breadth", "Sector Exhaustion Breadth", "/Strategies/SectorExhaustionBreadth/"
-SUB = "DeMark exhaustion breadth · 11 sector ETFs · 21-day holds"
+SUB = "DeMark exhaustion breadth · 11 sector ETFs · 9× leverage"
 SRC, SRC_NAME, SRC_BASE, SRC_TAB = "defensivebook", "DefensiveBook", "/Strategies/DefensiveBook/", "impliedvol-tradfi"
 OLD, OLD_TAB = "insidespx-momentum", "insidespx"
 M = "−"
@@ -87,8 +87,8 @@ def patch_strategies(html, c):
             f'      <div class="font-serif text-2xl font-bold text-vr-text mb-1">{NAME}</div>\n'
             f'      <div class="text-vr-faint text-xs uppercase tracking-wide mb-4">{SUB}</div>\n'
             f'      <div class="grid grid-cols-2 gap-3 mb-5 flex-1">\n'
-            + cell(pct(c["cagr"]), "CAGR (backtest)") + cell(f'{c["sharpe"]:.2f}', "Sharpe")
-            + cell(f'&#8722;{abs(c["maxdd"]):.1f}%', "Max Drawdown", "text") + cell(f'{c["exposure"]:.0f}%', "Avg time invested", "text")
+            + cell(pct(c["cagr"]), f'CAGR (backtest, {c["lev"]}&#215;)') + cell(f'{c["sharpe"]:.2f}', "Sharpe")
+            + cell(f'&#8722;{abs(c["maxdd"]):.1f}%', "Max Drawdown", "text") + cell(f'{c["exposure"]:.0f}%', "Avg exposure", "text")
             + '      </div>\n      <span class="text-vr-gold text-xs font-semibold">View Strategy &#8594;</span>\n    </div>')
     html = html[:e] + card + html[e:]
     anchor = '_CONTENT["skew-momentum"] = _CONTENT["impliedvol-premia"];'
@@ -100,7 +100,8 @@ def patch_strategies(html, c):
                f'<h1 class="font-serif text-4xl md:text-5xl font-bold text-vr-text mb-4">{NAME}</h1>'
                '<p class="text-vr-muted text-lg max-w-2xl leading-relaxed">Buy a sector ETF for 21 trading days when at least two of the sector&#39;s 30 biggest stocks complete a DeMark exhaustion signal '
                '(Sequential 13 and Combo 13) within ten days of each other; T-bills otherwise. '
-               f'Backtest {c["start"][:4]}&ndash;{c["end"][:4]}, {c["trades"]} trades, costs included: {c["cagr"]:.1f}% a year, Sharpe {c["sharpe"]:.2f}, max drawdown {c["maxdd"]:.0f}%, invested {c["exposure"]:.0f}% of the time. '
+               f'Run at {c["lev"]}&#215; leverage. Backtest {c["start"][:4]}&ndash;{c["end"][:4]}, {c["trades"]} trades, trading and borrowing costs included: {c["cagr"]:.1f}% a year, Sharpe {c["sharpe"]:.2f}, max drawdown {c["maxdd"]:.0f}%, worst day {c["worst_day"]:.0f}% '
+               f'(unlevered: {c["unlev_cagr"]:.1f}% a year, max drawdown {c["unlev_maxdd"]:.0f}%). '
                f'<a href="{BASE}status/" class="text-vr-gold">What is on now &#8594;</a></p></div>'
                f'<iframe src="{BASE}index.html" title="{NAME} strategy page" style="width:100%;height:1400px;border:1px solid #e5e5ee;border-radius:12px;background:#ffffff" '
                'onload="try{var d=this.contentWindow.document;this.style.height=(d.documentElement.scrollHeight+32)+&#39;px&#39;}catch(e){}"></iframe>\';\n// SectorExhaustionBreadth-end')
