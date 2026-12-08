@@ -34,6 +34,8 @@ def td_buy_signals(o, h, l, c, recycle="perl"):
     sell9 = np.zeros(n, bool)
     seq_inc = np.zeros(n, int)     # Sequential countdown number printed on this bar (0 = none)
     seq_cancel = np.zeros(n, bool) # a running Sequential countdown was cancelled on this bar
+    seq_run = np.full(n, -1)       # Sequential count after this bar while a countdown is running, else -1
+    combo_run = np.full(n, -1)     # Combo count after this bar while a countdown is running, else -1
 
     seq = None    # dict(count, bar8_close, tdst, rng)
     combo = None  # dict(count, last_close, tdst, rng)
@@ -109,7 +111,11 @@ def td_buy_signals(o, h, l, c, recycle="perl"):
             if combo["count"] == 13:
                 combo13[i] = True
                 combo = None
-    return dict(bs=bs, ss=ss, setup9=setup9, sell9=sell9, seq13=seq13, combo13=combo13,
+        if seq is not None:
+            seq_run[i] = seq["count"]
+        if combo is not None:
+            combo_run[i] = combo["count"]
+    return dict(seq_run=seq_run, combo_run=combo_run, bs=bs, ss=ss, setup9=setup9, sell9=sell9, seq13=seq13, combo13=combo13,
                 seq_inc=seq_inc, seq_cancel=seq_cancel)
 
 

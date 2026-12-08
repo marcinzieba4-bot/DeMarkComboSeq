@@ -195,3 +195,32 @@ book (modelled prices) 2.0%, −7%, 952 days; 50/50 mix 3.2%, −13%, 134 days. 
 
 Every trade of the all-sector book with the matching put spreads: `results/s14_trades_all.csv`
 (231 trades, 2008 – Nov 2026) and `results/s14_trades_2008_2009.csv` (33 trades).
+
+
+## Sector Exhaustion Breadth (the published strategy)
+
+Study 6, configuration A, packaged as a strategy and published on the ZembiHF site in the TradFI slot that
+InsideSPX Momentum had.
+
+- Rule: per sector, when two of the 30 biggest point-in-time S&P 500 members print a joint Sequential + Combo
+  buy 13 within 10 trading days, buy the sector ETF at the next open with 1/11 of the book for 21 trading days
+  (a new activation restarts the clock); T-bills otherwise; no stop; 10 bps per side.
+- To 7 Dec 2026: 4.35% a year, -19.6% max drawdown, Sharpe 0.58, 233 trades, 66% winners, 12.5% average exposure.
+  SPY buy and hold made more; the strategy's case is the small drawdown and low time in the market.
+- The equity curve matches study 6 "A equal 1/11" to 5e-7 on the common dates.
+
+Files: `src/strategy.py` (backtest, trade log, open positions, watch list -> `results/site/data.json`,
+`results/seb_trades.csv`, `results/seb_equity.csv`), `src/site_report.py` (full report and "what is on now" pages
+under `results/site/Strategies/SectorExhaustionBreadth/`), `src/deploy_site.py` (patches the live site; backs up
+every file it overwrites; needs AWS_Key / AWS_Pass and boto3).
+
+Daily refresh:
+
+```
+python3 src/download_etf.py && python3 src/download.py && python3 src/download_all.py
+python3 src/strategy.py && python3 src/site_report.py
+python3 src/deploy_site.py --dry-run   # then without --dry-run
+```
+
+Only completed sessions are used (today's bar is dropped until 21:30 UTC). The index membership file ends in
+September 2026. `demark.py` now also returns the running countdown counts (`seq_run`, `combo_run`).
